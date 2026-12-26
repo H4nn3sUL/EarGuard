@@ -1,0 +1,36 @@
+name: Fehler melden
+description: Einen reproduzierbaren Fehler in EarGuard melden
+body:
+  - type: markdown
+    attributes:
+      value: Bitte keine privaten Audioaufnahmen, Zugangsdaten oder persönlichen Daten anhängen.
+  - type: input
+    id: version
+    attributes:
+      label: EarGuard-Version
+      placeholder: Zum Beispiel v0.1.0 oder Commit-ID
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows-Version
+      placeholder: Windows 11 24H2
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Betriebsart
+      options:
+        - Monitor Only
+        - Peak Guard
+        - Smart Auto-Gain
+        - Routing
+  - type: textarea
+    id: steps
+    attributes:
+      label: Schritte und erwartetes Ergebnis
+      description: Beschreibe, was passiert und was du erwartet hast.
+    validations:
+      required: true

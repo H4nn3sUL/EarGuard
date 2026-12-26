@@ -1,0 +1,61 @@
+name: Draft Windows release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to build
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  draft:
+    name: Build and draft Windows release
+    runs-on: windows-latest
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Build release
+        run: cargo build --release --locked
+
+      - name: Run signal simulation
+        run: .\target\release\earguard.exe --simulate
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $asset = Join-Path $PWD 'target/release/earguard.exe'
+          $notes = @"
+          ## EarGuard $env:RELEASE_TAG
+
+          Lokaler Windows-Audiomonitor mit WASAPI-Loopback, Live-Pegelmessung und optionaler Pegelregelung.
+
+          ### Download
+
+          `earguard.exe` herunterladen und starten. Voraussetzungen und Grenzen stehen in [README.md](https://github.com/${{ github.repository }}/blob/${{ github.sha }}/README.md).
+
+          ### Hinweis
+
+          EarGuard bestimmt keinen kalibrierten Schalldruck am Ohr. Der SPL-Wert ist ohne Kopfhörer-Kalibrierung nur eine Schätzung. Systemlautstärke-Regelung und Routing haben die in der README beschriebenen Grenzen.
+          "@
+          $notesPath = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          Set-Content -LiteralPath $notesPath -Value $notes -Encoding utf8
+          gh release create $env:RELEASE_TAG $asset --draft --title "EarGuard $env:RELEASE_TAG" --notes-file $notesPath

@@ -1,0 +1,10 @@
+{
+  "active": "Gaming",
+  "profiles": {
+    "Gaming": {"target": -18.0, "ceiling": -1.5, "warning": -3.0, "offset": 0.0, "context": false},
+    "Film/Voice": {"target": -19.0, "ceiling": -2.0, "warning": -4.0, "offset": 0.0, "context": true},
+    "Musik": {"target": -22.0, "ceiling": -1.0, "warning": -3.0, "offset": 0.0, "context": false},
+    "Nachtmodus": {"target": -24.0, "ceiling": -4.0, "warning": -7.0, "offset": 0.0, "context": true}
+  },
+  "mode": "Monitor"
+}
