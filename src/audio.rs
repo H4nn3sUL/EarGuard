@@ -183,6 +183,7 @@ pub struct Controls {
     ceiling: AtomicU32,
     warning: AtomicU32,
     context: AtomicBool,
+    reset_dose: AtomicBool,
 }
 impl Controls {
     pub fn new(p: &Profile) -> Self {
@@ -192,7 +193,14 @@ impl Controls {
             ceiling: AtomicU32::new(p.ceiling.to_bits()),
             warning: AtomicU32::new(p.warning.to_bits()),
             context: AtomicBool::new(p.context),
+            reset_dose: AtomicBool::new(false),
         }
+    }
+    pub fn request_dose_reset(&self) {
+        self.reset_dose.store(true, Ordering::Release);
+    }
+    pub fn take_dose_reset(&self) -> bool {
+        self.reset_dose.swap(false, Ordering::AcqRel)
     }
     pub fn update(&self, mode: Mode, p: &Profile) {
         self.target.store(p.target.to_bits(), Ordering::Relaxed);
@@ -239,7 +247,7 @@ impl Session {
         endpoint_control: bool,
         controls: Arc<Controls>,
     ) -> Self {
-        let (tx, rx) = RingBuffer::new(64);
+        let (tx, rx) = RingBuffer::new(256);
         let (etx, events) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
@@ -409,6 +417,11 @@ unsafe fn run(
             break;
         }
         let (mode, profile) = controls.read();
+        if controls.take_dose_reset() {
+            meter.reset_dose();
+            reading.dose = 0.;
+            let _ = tx.push(reading);
+        }
         let mut got = false;
         let mut pending = None;
         while capture.GetNextPacketSize().map_err(err)? > 0 {

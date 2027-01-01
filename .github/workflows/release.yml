@@ -1,4 +1,4 @@
-name: Draft Windows release
+name: Windows release
 
 on:
   push:
@@ -15,8 +15,8 @@ permissions:
   contents: write
 
 jobs:
-  draft:
-    name: Build and draft Windows release
+  release:
+    name: Build and publish Windows release
     runs-on: windows-latest
     steps:
       - name: Check out tagged source
@@ -35,35 +35,52 @@ jobs:
       - name: Run signal simulation
         run: .\target\release\earguard.exe --simulate
 
-      - name: Create draft release
+      - name: Pack and publish
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $asset = Join-Path $PWD 'target/release/earguard.exe'
+          $exe = Join-Path $PWD 'target/release/earguard.exe'
+          $stage = Join-Path $env:RUNNER_TEMP 'EarGuard'
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item $exe (Join-Path $stage 'earguard.exe')
+          @'
+          EarGuard
+          ZIP entpacken und earguard.exe starten.
+          Windows kann warnen, weil die Datei nicht signiert ist.
+          Einstellungen: %APPDATA%\EarGuard
+          Kein Gehörschutz-Messgerät. Siehe README.
+          '@ | Set-Content -LiteralPath (Join-Path $stage 'STARTEN.txt') -Encoding utf8
+          $zip = Join-Path $PWD "EarGuard-$env:RELEASE_TAG-win64.zip"
+          if (Test-Path $zip) { Remove-Item $zip }
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          Set-Content -LiteralPath (Join-Path $PWD 'SHA256SUMS.txt') -Value "$hash  EarGuard-$env:RELEASE_TAG-win64.zip" -Encoding ascii
           $notes = @"
           ## EarGuard $env:RELEASE_TAG
 
-          Lokaler Windows-Audiomonitor mit WASAPI-Loopback, Live-Pegelmessung und optionaler Pegelregelung.
+          Lokaler Windows-Audiomonitor. Kein Installer, keine Cloud, keine Audioaufnahme.
 
           ### Download
 
-          `earguard.exe` herunterladen und starten. Voraussetzungen und Grenzen stehen in [README.md](https://github.com/${{ github.repository }}/blob/${{ github.sha }}/README.md).
+          ``EarGuard-$env:RELEASE_TAG-win64.zip`` entpacken und ``earguard.exe`` starten. Windows SmartScreen kann warnen, weil die Datei nicht signiert ist.
 
-          ### Hinweis
+          SHA-256: ``$hash``
 
-          EarGuard bestimmt keinen kalibrierten Schalldruck am Ohr. Der SPL-Wert ist ohne Kopfhörer-Kalibrierung nur eine Schätzung. Systemlautstärke-Regelung und Routing haben die in der README beschriebenen Grenzen.
+          Einstellungen liegen in ``%APPDATA%\EarGuard``. Messgrenzen stehen in der [README](https://github.com/${{ github.repository }}/blob/${{ github.sha }}/README.md).
+
+          EarGuard bestimmt keinen kalibrierten Schalldruck am Ohr.
           "@
           $notesPath = Join-Path $env:RUNNER_TEMP 'release-notes.md'
           Set-Content -LiteralPath $notesPath -Value $notes -Encoding utf8
-          $existing = gh release view $env:RELEASE_TAG --json isDraft --jq .isDraft 2>$null
+          $asset = @($zip, (Join-Path $PWD 'SHA256SUMS.txt'))
+          $existing = gh release view $env:RELEASE_TAG --json tagName --jq .tagName 2>$null
           if ($LASTEXITCODE -eq 0) {
-            if ($existing.Trim() -ne 'true') { throw "Release $env:RELEASE_TAG already exists and is published." }
-            gh release upload $env:RELEASE_TAG $asset --clobber
+            gh release upload $env:RELEASE_TAG @asset --clobber
+            gh release edit $env:RELEASE_TAG --notes-file $notesPath
           } else {
-            gh release create $env:RELEASE_TAG $asset --draft --title "EarGuard $env:RELEASE_TAG" --notes-file $notesPath
+            gh release create $env:RELEASE_TAG @asset --title "EarGuard $env:RELEASE_TAG" --notes-file $notesPath
           }
-          if ($LASTEXITCODE -ne 0) { throw 'GitHub Release konnte nicht aktualisiert werden.' }
-
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub Release konnte nicht veröffentlicht werden.' }

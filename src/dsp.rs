@@ -181,6 +181,9 @@ impl Meter {
             diff: 0.,
         }
     }
+    pub fn reset_dose(&mut self) {
+        self.dose = 0.;
+    }
     // One interleaved frame. All storage is allocated at construction.
     pub fn push(&mut self, frame: &[f32], warning: f32) -> Option<Reading> {
         let mut e = 0.;

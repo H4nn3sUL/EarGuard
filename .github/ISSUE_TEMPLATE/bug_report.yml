@@ -8,7 +8,7 @@ body:
     id: version
     attributes:
       label: EarGuard-Version
-      placeholder: Zum Beispiel v0.1.0 oder Commit-ID
+      placeholder: Zum Beispiel v1.0.0 oder Commit-ID
     validations:
       required: true
   - type: input

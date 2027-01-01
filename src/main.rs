@@ -6,16 +6,17 @@ mod ui;
 use audio::{Controls, Session};
 use config::{Config, Mode};
 use std::{
-    path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
 };
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn main() {
     let console = std::env::args().skip(1).any(|a| {
         matches!(
             a.as_str(),
-            "--cli" | "--list" | "--simulate" | "--help" | "-h"
+            "--cli" | "--list" | "--simulate" | "--help" | "-h" | "--version" | "-V"
         )
     });
     #[cfg(not(debug_assertions))]
@@ -53,7 +54,18 @@ fn main() {
 fn entry() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("EarGuard [--list | --simulate | --cli] [--source INDEX] [--route INDEX | --endpoint-control] [--smart] [--seconds N]\nOhne --cli startet die Oberfläche. --route benötigt ein separates Ausgabegerät.");
+        println!(
+            "EarGuard {VERSION}\n\
+             earguard [--list | --simulate | --cli | --version]\n\
+             [--source INDEX] [--route INDEX | --endpoint-control] [--profile NAME]\n\
+             [--smart] [--seconds N]\n\
+             Ohne --cli startet die Oberfläche. Einstellungen: %APPDATA%\\EarGuard\\settings.json\n\
+             --route braucht ein separates Ausgabegerät. Systemlautstärke nur mit --endpoint-control."
+        );
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("EarGuard {VERSION}");
         return Ok(());
     }
     if args.iter().any(|a| a == "--simulate") {
@@ -79,10 +91,36 @@ fn entry() -> Result<(), String> {
             Ok(None)
         }
     };
+    let text = |key: &str| -> Result<Option<String>, String> {
+        if let Some(i) = args.iter().position(|a| a == key) {
+            args.get(i + 1)
+                .cloned()
+                .map(Some)
+                .ok_or_else(|| format!("{key} benötigt einen Namen"))
+        } else {
+            Ok(None)
+        }
+    };
     if devices.is_empty() {
         return Err("Kein aktives Ausgabegerät gefunden".into());
     }
-    let source = value("--source")?.unwrap_or(0);
+    let (mut cfg, path) = config::load_or_migrate();
+    if let Some(name) = text("--profile")? {
+        if !cfg.profiles.contains_key(&name) {
+            return Err(format!("Unbekanntes Profil: {name}"));
+        }
+        cfg.active = name;
+    }
+    let source = if let Some(i) = value("--source")? {
+        i
+    } else if cfg.app.remember_device {
+        devices
+            .iter()
+            .position(|d| d.id == cfg.app.last_device_id)
+            .unwrap_or(0)
+    } else {
+        0
+    };
     if source >= devices.len() {
         return Err("Unbekannter Quellindex".into());
     }
@@ -101,11 +139,8 @@ fn entry() -> Result<(), String> {
     if endpoint && route.is_some() {
         return Err("Nur eine Regelungsart gleichzeitig".into());
     }
-    let path = PathBuf::from("earguard-settings.json");
-    let mut cfg = Config::load(&path);
     let controls = Arc::new(Controls::new(cfg.profile()));
     if args.iter().any(|a| a == "--cli") {
-        // CLI is monitoring by default. Explicit flags opt into control.
         if route.is_some() || endpoint {
             cfg.mode = if args.iter().any(|a| a == "--smart") {
                 Mode::Smart
@@ -152,7 +187,11 @@ fn entry() -> Result<(), String> {
         }
         return Ok(());
     }
-    ui::run(devices, source, route, endpoint, cfg, path, controls)
+    if cfg.app.remember_device {
+        cfg.app.last_device_id = devices[source].id.clone();
+        let _ = cfg.save(&path);
+    }
+    ui::run(devices, source, route, cfg, path, controls)
 }
 
 static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -198,6 +237,11 @@ fn simulate() -> Result<(), String> {
     if warnings == 0 || peak > dsp::amp(p.ceiling) + 0.0001 || !latest.lufs.is_finite() {
         return Err("Simulation fehlgeschlagen".into());
     }
-    println!("Simulation OK · Eingangspeak {:.1} dBFS · Ausgangspeak {:.1} dBFS · Warnungen {warnings} · LUFS {:.1}", dsp::db(raw_peak as f64), dsp::db(peak as f64), latest.lufs);
+    println!(
+        "Simulation OK · Eingangspeak {:.1} dBFS · Ausgangspeak {:.1} dBFS · Warnungen {warnings} · LUFS {:.1}",
+        dsp::db(raw_peak as f64),
+        dsp::db(peak as f64),
+        latest.lufs
+    );
     Ok(())
 }
